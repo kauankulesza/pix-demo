@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pagar com Pix</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{ --bg:#f7f7f5; --card:#fff; --text:#1a1a1a; --muted:#6b6b68; --border:#e4e3df; --accent:#1d9e75; }
+@media (prefers-color-scheme: dark){ :root{ --bg:#17181a; --card:#212225; --text:#f0f0ee; --muted:#9a9a97; --border:#343536; } }
+*{ box-sizing:border-box; }
+body{ margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,system-ui,sans-serif; }
+.wrap{ max-width:420px; margin:0 auto; padding:48px 20px; text-align:center; }
+h1{ font-size:20px; margin:0 0 8px; }
+p.sub{ color:var(--muted); font-size:14px; margin:0 0 28px; }
+.valores{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.valores button{ padding:18px 0; font-size:18px; font-weight:600; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--text); cursor:pointer; }
+.overlay{ position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:center; justify-content:center; padding:20px; }
+.overlay.aberto{ display:flex; }
+.modal{ background:var(--card); border-radius:16px; padding:26px 22px; max-width:340px; width:100%; text-align:center; }
+.modal h2{ font-size:16px; margin:0 0 16px; }
+input{ width:100%; padding:11px; margin-bottom:10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:14px; }
+.erro{ color:#d14343; font-size:12px; margin:-6px 0 10px; text-align:left; display:none; }
+.btn{ width:100%; padding:12px; background:var(--accent); color:#fff; border:none; border-radius:10px; font-size:14px; font-weight:600; cursor:pointer; margin-bottom:8px; }
+.fechar{ background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer; }
+#qrcode{ display:flex; justify-content:center; margin-bottom:14px; }
+textarea{ width:100%; font-size:11px; color:var(--muted); background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px; resize:none; margin-bottom:10px; }
+#status{ font-size:13px; margin-top:4px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Escolha um valor</h1>
+  <p class="sub">Pagamento via Pix</p>
+  <div class="valores">
+    <button onclick="abrirForm(50)">R$ 50</button>
+    <button onclick="abrirForm(100)">R$ 100</button>
+    <button onclick="abrirForm(150)">R$ 150</button>
+    <button onclick="abrirForm(200)">R$ 200</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlayForm">
+  <div class="modal">
+    <h2 id="tituloForm">Seus dados</h2>
+    <input id="nome" placeholder="Nome completo">
+    <input id="email" placeholder="E-mail" type="email">
+    <input id="telefone" placeholder="Telefone (5511999999999)">
+    <input id="cpf" placeholder="CPF (somente números)">
+    <p class="erro" id="erroForm"></p>
+    <button class="btn" onclick="confirmarDados()">Gerar Pix</button>
+    <button class="fechar" onclick="fechar('overlayForm')">Cancelar</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlayPix">
+  <div class="modal">
+    <h2>Pague com Pix</h2>
+    <div id="qrcode"></div>
+    <textarea id="copiaCola" rows="3" readonly></textarea>
+    <button class="btn" id="btnCopiar" onclick="copiar()">Copiar código</button>
+    <button class="fechar" onclick="fechar('overlayPix')">Fechar</button>
+    <p id="status"></p>
+  </div>
+</div>
+
+<script>
+let valorAtual = 0;
+let intervaloStatus = null;
+
+function abrirForm(valor){
+  valorAtual = valor;
+  document.getElementById("tituloForm").textContent = "Seus dados — R$ " + valor;
+  document.getElementById("erroForm").style.display = "none";
+  document.getElementById("overlayForm").classList.add("aberto");
+}
+
+function fechar(id){
+  document.getElementById(id).classList.remove("aberto");
+  clearInterval(intervaloStatus);
+}
+
+async function confirmarDados(){
+  const nome = document.getElementById("nome").value.trim();
+  const email = document.getElementById("email").value.trim();
+  const telefone = document.getElementById("telefone").value.trim();
+  const cpf = document.getElementById("cpf").value.trim();
+  const erro = document.getElementById("erroForm");
+
+  if(!nome || !email || !telefone || !cpf){
+    erro.textContent = "Preencha todos os campos.";
+    erro.style.display = "block";
+    return;
+  }
+
+  const resp = await fetch("/api/criar-pix", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nome, email, telefone, cpf, valor: valorAtual })
+  });
+  const resultado = await resp.json();
+
+  if(!resp.ok){
+    erro.textContent = "Erro: " + JSON.stringify(resultado.erro);
+    erro.style.display = "block";
+    return;
+  }
+
+  fechar("overlayForm");
+  document.getElementById("qrcode").innerHTML = "";
+  new QRCode(document.getElementById("qrcode"), { text: resultado.qrCode, width: 170, height: 170 });
+  document.getElementById("copiaCola").value = resultado.qrCode;
+  document.getElementById("status").textContent = "Aguardando pagamento...";
+  document.getElementById("overlayPix").classList.add("aberto");
+
+  clearInterval(intervaloStatus);
+  intervaloStatus = setInterval(async () => {
+    const r = await fetch("/api/status-pedido/" + resultado.id);
+    const s = await r.json();
+    if(s.status === "paid"){
+      document.getElementById("status").textContent = "Pagamento confirmado!";
+      clearInterval(intervaloStatus);
+    }
+  }, 5000);
+}
+
+function copiar(){
+  const campo = document.getElementById("copiaCola");
+  navigator.clipboard.writeText(campo.value).then(() => {
+    document.getElementById("btnCopiar").textContent = "Copiado!";
+  });
+}
+</script>
+</body>
+</html>

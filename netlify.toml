@@ -1,0 +1,14 @@
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+
+# Mantém o front chamando /api/... sem precisar mudar o index.html
+[[redirects]]
+  from = "/api/criar-pix"
+  to = "/.netlify/functions/criar-pix"
+  status = 200
+
+[[redirects]]
+  from = "/api/status-pedido/*"
+  to = "/.netlify/functions/status-pedido/:splat"
+  status = 200
